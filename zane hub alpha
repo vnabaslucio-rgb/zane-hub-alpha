@@ -1,0 +1,214 @@
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local Camera = workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+
+-- --- CONFIGURAÇÕES GLOBAIS ---
+_G.Aimbot_Enabled = true
+_G.Aimbot_FOV = 150
+_G.Aimbot_Target = "Head"
+_G.Aimbot_Smooth = 0.1
+_G.HealthBar_Enabled = true
+_G.Tracers_Enabled = true
+_G.Highlights_Enabled = true
+_G.TeamCheck = true
+_G.ArmChams = true
+_G.RGB_Mode = false
+_G.ColorIndex = 1
+
+-- CONFIGURAÇÃO DA TECLA: SHIFT DIREITO
+local ToggleKey = Enum.KeyCode.RightShift 
+
+local ColorList = {
+    Color3.fromRGB(0, 170, 255), Color3.fromRGB(255, 0, 0),
+    Color3.fromRGB(0, 255, 0), Color3.fromRGB(255, 255, 0),
+    Color3.fromRGB(255, 0, 255), Color3.fromRGB(255, 255, 255)
+}
+
+local Table_Tracers = {}
+local Table_HealthBars = {}
+local FOVCircle = Drawing.new("Circle")
+
+-- --- INTERFACE ---
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "ZaneAlpha_UI"
+ScreenGui.Parent = CoreGui
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local Main = Instance.new("Frame", ScreenGui)
+Main.Name = "MainFrame"
+Main.BackgroundColor3 = Color3.fromRGB(12, 12, 12)
+Main.Size = UDim2.new(0, 260, 0, 450)
+Main.Position = UDim2.new(0.5, -130, 0.5, -225)
+Main.Active = true
+Main.Draggable = true
+Instance.new("UICorner", Main)
+
+local Title = Instance.new("TextLabel", Main)
+Title.Text = "ZANE HUB ALPHA"
+Title.Size = UDim2.new(1, 0, 0, 35)
+Title.BackgroundColor3 = Color3.fromRGB(20, 20, 20)
+Title.Font = Enum.Font.GothamBold
+Title.TextColor3 = Color3.new(1,1,1)
+Instance.new("UICorner", Title)
+
+-- Botão de Minimizar (X)
+local CloseBtn = Instance.new("TextButton", Main)
+CloseBtn.Text = "X"
+CloseBtn.Size = UDim2.new(0, 30, 0, 30)
+CloseBtn.Position = UDim2.new(1, -35, 0, 2)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(180, 50, 50)
+CloseBtn.TextColor3 = Color3.new(1,1,1)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.BackgroundTransparency = 0.5
+Instance.new("UICorner", CloseBtn)
+
+-- LÓGICA DE ABRIR/FECHAR
+local function ToggleUI()
+    Main.Visible = not Main.Visible
+    FOVCircle.Visible = (Main.Visible and _G.Aimbot_Enabled)
+end
+
+CloseBtn.MouseButton1Click:Connect(ToggleUI)
+
+UserInputService.InputBegan:Connect(function(input, chat)
+    if not chat and input.KeyCode == ToggleKey then
+        ToggleUI()
+    end
+end)
+
+-- --- PÁGINAS ---
+local pgESP = Instance.new("Frame", Main); pgESP.Size = UDim2.new(1,0,1,-65); pgESP.Position = UDim2.new(0,0,0,65); pgESP.BackgroundTransparency = 1;
+local pgAim = Instance.new("Frame", Main); pgAim.Size = pgESP.Size; pgAim.Position = pgESP.Position; pgAim.BackgroundTransparency = 1; pgAim.Visible = false;
+local pgSet = Instance.new("Frame", Main); pgSet.Size = pgESP.Size; pgSet.Position = pgESP.Position; pgSet.BackgroundTransparency = 1; pgSet.Visible = false;
+
+local function tab(t, x)
+    local b = Instance.new("TextButton", Main)
+    b.Size = UDim2.new(0.33, 0, 0, 30); b.Position = UDim2.new(x, 0, 0, 35)
+    b.Text = t; b.BackgroundColor3 = Color3.fromRGB(18, 18, 18); b.TextColor3 = Color3.new(1,1,1); b.Font = Enum.Font.GothamBold
+    b.MouseButton1Click:Connect(function()
+        pgESP.Visible = (t == "ESP"); pgAim.Visible = (t == "AIM"); pgSet.Visible = (t == "SET")
+    end)
+end
+tab("ESP", 0); tab("AIM", 0.33); tab("SET", 0.66)
+
+-- --- FUNÇÃO SLIDER ---
+local function createSlider(txt, y, parent, min, max, default, callback)
+    local label = Instance.new("TextLabel", parent)
+    label.Text = txt .. ": " .. tostring(default); label.Size = UDim2.new(0.8, 0, 0, 20); label.Position = UDim2.new(0.1, 0, 0, y)
+    label.BackgroundTransparency = 1; label.TextColor3 = Color3.new(1,1,1); label.Font = Enum.Font.Gotham
+    local slideFrame = Instance.new("Frame", parent); slideFrame.Size = UDim2.new(0.8, 0, 0, 4); slideFrame.Position = UDim2.new(0.1, 0, 0, y + 25); slideFrame.BackgroundColor3 = Color3.fromRGB(45, 45, 45)
+    local btn = Instance.new("TextButton", slideFrame); btn.Size = UDim2.new(0, 14, 0, 14); btn.Position = UDim2.new((default-min)/(max-min), -7, 0.5, -7); btn.Text = ""; btn.BackgroundColor3 = Color3.new(1,1,1)
+    Instance.new("UICorner", btn).CornerRadius = UDim.new(1,0)
+    local dragging = false
+    btn.MouseButton1Down:Connect(function() dragging = true end)
+    UserInputService.InputEnded:Connect(function(input) if input.UserInputType == Enum.UserInputType.MouseButton1 then dragging = false end end)
+    RunService.RenderStepped:Connect(function()
+        if dragging then
+            local mousePos = UserInputService:GetMouseLocation().X
+            local relPos = math.clamp((mousePos - slideFrame.AbsolutePosition.X) / slideFrame.AbsoluteSize.X, 0, 1)
+            btn.Position = UDim2.new(relPos, -7, 0.5, -7)
+            local val = math.floor((min + (relPos * (max - min))) * 100) / 100
+            label.Text = txt .. ": " .. tostring(val); callback(val)
+        end
+    end)
+end
+
+-- --- OPÇÕES ---
+local function opt(txt, var, y, parent)
+    local b = Instance.new("TextButton", parent); b.Size = UDim2.new(0.8, 0, 0, 30); b.Position = UDim2.new(0.1, 0, 0, y)
+    b.BackgroundColor3 = Color3.fromRGB(30, 30, 30); b.TextColor3 = Color3.new(1,1,1); Instance.new("UICorner", b)
+    RunService.RenderStepped:Connect(function()
+        b.Text = txt .. ": " .. (_G[var] and "ON" or "OFF")
+        b.TextColor3 = _G[var] and Color3.fromRGB(0, 255, 127) or Color3.fromRGB(255, 80, 80)
+    end)
+    b.MouseButton1Click:Connect(function() _G[var] = not _G[var] end)
+end
+
+opt("Aimbot", "Aimbot_Enabled", 5, pgAim)
+opt("Team Check", "TeamCheck", 40, pgAim)
+local targetBtn = Instance.new("TextButton", pgAim); targetBtn.Size = UDim2.new(0.8, 0, 0, 30); targetBtn.Position = UDim2.new(0.1, 0, 0, 75); targetBtn.BackgroundColor3 = Color3.fromRGB(40, 40, 40); targetBtn.TextColor3 = Color3.new(1,1,1); Instance.new("UICorner", targetBtn)
+targetBtn.MouseButton1Click:Connect(function() _G.Aimbot_Target = (_G.Aimbot_Target == "Head") and "HumanoidRootPart" or "Head" end)
+createSlider("Smoothness", 115, pgAim, 0.01, 1.0, 0.1, function(v) _G.Aimbot_Smooth = v end)
+createSlider("Tamanho FOV", 165, pgAim, 30, 600, 150, function(v) _G.Aimbot_FOV = v end)
+
+opt("Tracers", "Tracers_Enabled", 10, pgESP)
+opt("Highlights", "Highlights_Enabled", 45, pgESP)
+opt("Barra de Vida", "HealthBar_Enabled", 80, pgESP)
+
+opt("Arm Chams", "ArmChams", 10, pgSet)
+opt("Modo RGB", "RGB_Mode", 45, pgSet)
+local cBtn = Instance.new("TextButton", pgSet); cBtn.Size = UDim2.new(0.8, 0, 0, 35); cBtn.Position = UDim2.new(0.1, 0, 0, 90); cBtn.Text = "Trocar Cor Fixa"; cBtn.BackgroundColor3 = Color3.fromRGB(40,40,40); cBtn.TextColor3 = Color3.new(1,1,1); Instance.new("UICorner", cBtn)
+cBtn.MouseButton1Click:Connect(function() _G.RGB_Mode = false; _G.ColorIndex = (_G.ColorIndex % #ColorList) + 1 end)
+
+-- --- LÓGICA CORE ---
+RunService.RenderStepped:Connect(function()
+    local color = _G.RGB_Mode and Color3.fromHSV((os.clock() * 0.2) % 1, 0.8, 1) or ColorList[_G.ColorIndex]
+    Title.TextColor3 = color
+    targetBtn.Text = "ALVO: " .. (_G.Aimbot_Target == "Head" and "CABEÇA" or "PEITO")
+    FOVCircle.Visible = (Main.Visible and _G.Aimbot_Enabled); FOVCircle.Radius = _G.Aimbot_FOV; FOVCircle.Color = color; FOVCircle.Position = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+
+    if _G.ArmChams then
+        for _, v in pairs(Camera:GetDescendants()) do
+            if v:IsA("BasePart") then v.Color = color; v.Material = Enum.Material.Neon; if v:IsA("MeshPart") then v.TextureID = "" end elseif v:IsA("Decal") then v:Destroy() end
+        end
+    end
+
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= LocalPlayer and p.Character then
+            pcall(function()
+                local isEnemy = not _G.TeamCheck or (p.Team ~= LocalPlayer.Team)
+                local hum = p.Character:FindFirstChild("Humanoid")
+                local hrp = p.Character:FindFirstChild("HumanoidRootPart")
+                
+                if hrp and hum and hum.Health > 0 and isEnemy then
+                    local pos, vis = Camera:WorldToViewportPoint(hrp.Position)
+                    
+                    if _G.HealthBar_Enabled and vis then
+                        local bar = Table_HealthBars[p] or {bg = Drawing.new("Line"), main = Drawing.new("Line")}
+                        Table_HealthBars[p] = bar
+                        local startPos = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(-2, 3, 0))
+                        local endPos = Camera:WorldToViewportPoint(hrp.Position + Vector3.new(2, 3, 0))
+                        bar.bg.Visible = true; bar.bg.Color = Color3.new(0,0,0); bar.bg.Thickness = 4; bar.bg.From = Vector2.new(startPos.X, startPos.Y); bar.bg.To = Vector2.new(endPos.X, endPos.Y)
+                        bar.main.Visible = true; bar.main.Color = Color3.fromHSV(hum.Health/100 * 0.3, 1, 1); bar.main.Thickness = 2; bar.main.From = Vector2.new(startPos.X, startPos.Y)
+                        bar.main.To = Vector2.new(startPos.X + (endPos.X - startPos.X) * (hum.Health/100), startPos.Y)
+                    elseif Table_HealthBars[p] then Table_HealthBars[p].bg.Visible = false; Table_HealthBars[p].main.Visible = false end
+
+                    if _G.Tracers_Enabled and vis then
+                        local t = Table_Tracers[p] or Drawing.new("Line"); Table_Tracers[p] = t
+                        t.Visible = true; t.Color = color; t.From = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y); t.To = Vector2.new(pos.X, pos.Y)
+                    elseif Table_Tracers[p] then Table_Tracers[p].Visible = false end
+
+                    if _G.Highlights_Enabled then
+                        local hl = p.Character:FindFirstChild("Z4_FIX") or Instance.new("Highlight", p.Character); hl.Name = "Z4_FIX"; hl.Enabled = true; hl.FillColor = color
+                    elseif p.Character:FindFirstChild("Z4_FIX") then p.Character.Z4_FIX.Enabled = false end
+                else
+                    if Table_HealthBars[p] then Table_HealthBars[p].bg.Visible = false; Table_HealthBars[p].main.Visible = false end
+                    if Table_Tracers[p] then Table_Tracers[p].Visible = false end
+                    if p.Character:FindFirstChild("Z4_FIX") then p.Character.Z4_FIX.Enabled = false end
+                end
+            end)
+        end
+    end
+
+    if _G.Aimbot_Enabled and UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
+        local target = nil; local d = _G.Aimbot_FOV
+        for _, p in pairs(Players:GetPlayers()) do
+            if p ~= LocalPlayer and (not _G.TeamCheck or p.Team ~= LocalPlayer.Team) and p.Character then
+                local part = p.Character:FindFirstChild(_G.Aimbot_Target)
+                if part and p.Character.Humanoid.Health > 0 then
+                    local pos, vis = Camera:WorldToViewportPoint(part.Position)
+                    if vis then
+                        local mag = (Vector2.new(pos.X, pos.Y) - FOVCircle.Position).Magnitude
+                        if mag < d then d = mag; target = part end
+                    end
+                end
+            end
+        end
+        if target then Camera.CFrame = Camera.CFrame:Lerp(CFrame.new(Camera.CFrame.Position, target.Position), _G.Aimbot_Smooth) end
+    end
+end)
+
+print("ZANE HUB ALPHA: Pressione SHIFT DIREITO para abrir/fechar.")
